@@ -351,8 +351,8 @@ td{padding:8px 12px;vertical-align:middle}
       <div id="form-flash">
         <div class="lrow">
           <div class="lf w110"><label>📅 Data</label><input type="date" id="fl-data"></div>
-          <div class="lf w160"><label>💎 Tipo de Peça</label><select id="fl-tipo"></select></div>
-          <div class="lf"><label>🎨 Cor</label><select id="fl-cor" onchange="calcFlash()"></select></div>
+          <div class="lf w160"><label>💎 Tipo de Peça</label><select id="fl-tipo" onchange="aplicarCamadaPadrao()"></select></div>
+          <div class="lf"><label>🎨 Cor</label><select id="fl-cor" onchange="aplicarCamadaPadrao()"></select></div>
           <div class="lf w130"><label>🔩 Camada (ex: 0.00030)</label><input type="number" id="fl-cam" step="0.00001" placeholder="0.00000" oninput="calcFlash()"></div>
           <div class="lf w110"><label>⚖️ Peso (kg)</label><input type="number" id="fl-peso" step="0.001" placeholder="0.000" oninput="calcFlash()"></div>
           <div class="lf w90"><label>Unidade</label><select id="fl-un" onchange="calcFlash()"><option value="kg">kg</option><option value="g">g</option></select></div>
@@ -486,6 +486,21 @@ td{padding:8px 12px;vertical-align:middle}
         <input type="hidden" id="edit-id">
       </div>
     </div>
+  </div>
+
+  <!-- RESUMO DO DIA -->
+  <div class="card" id="card-resumo-dia">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <div style="font-size:13px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">🧾 Resumo do Dia <small style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">o que foi gasto no dia</small></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="btn bs bsm bic" onclick="mudaDiaRD(-1)" title="Dia anterior">◀</button>
+        <input type="date" id="rd-data" onchange="renderResumoDia()" style="border:1.5px solid var(--border2);border-radius:var(--rs);padding:5px 8px;font-size:12px;outline:none;background:var(--surface)">
+        <button class="btn bs bsm bic" onclick="mudaDiaRD(1)" title="Dia seguinte">▶</button>
+        <button class="btn bp bsm" onclick="rdHoje()">Hoje</button>
+        <button class="btn bs bsm" onclick="copiarResumoDia()" title="Copiar resumo em texto">📋 Copiar</button>
+      </div>
+    </div>
+    <div id="rd-out"></div>
   </div>
 
   <!-- HISTÓRICO -->
@@ -781,6 +796,15 @@ td{padding:8px 12px;vertical-align:middle}
     </div>
   </div>
   <div class="card">
+    <div class="ct">🔩 Camadas Padrão <span style="font-size:10px;font-weight:400;color:var(--text3);text-transform:none;letter-spacing:0">— preenche a camada sozinho no lançamento (dá pra mudar na hora se precisar)</span></div>
+    <p style="font-size:12px;color:var(--text3);margin-bottom:12px">Flash: camada por <strong>cor × tipo de peça</strong>. Deixe em branco onde não tem padrão. Mesmo formato do campo de lançamento (ex: 0.35).</p>
+    <div class="tw" id="cfg-cam-padrao"></div>
+    <div class="fg" style="margin-top:12px">
+      <div class="fi"><label>Prata — camada padrão</label><input type="number" id="cfg-cam-prata" step="0.00001" placeholder="ex: 5"></div>
+    </div>
+    <button class="btn bp bsm" onclick="salvarCamadasPadrao()">💾 Salvar Camadas Padrão</button>
+  </div>
+  <div class="card">
     <div class="ct">📋 Camadas de Referência <span style="font-size:10px;font-weight:400;color:var(--text3);text-transform:none;letter-spacing:0">— consulta rápida, não é obrigatório usar</span></div>
     <div class="two">
       <div>
@@ -841,7 +865,17 @@ let CFG = {
     {nome:'20 milésimos',valor:0.020},{nome:'30 milésimos',valor:0.030},
     {nome:'50 milésimos',valor:0.050},{nome:'70 milésimos',valor:0.070}
   ],
-  ouro_inicial: {}, prata_inicial: {}, folheacao_inicial: {}
+  ouro_inicial: {}, prata_inicial: {}, folheacao_inicial: {},
+  // Camada padrão do Flash por "cor||tipo de peça" (tirado dos lançamentos de nov/2026).
+  // Editável em Config → Camadas Padrão (grava em metais_config.camadas_padrao).
+  camadas_padrao: {
+    flash: {
+      'FCO 17||Pingente': 0.35, 'FCO 17||Choker': 0.4, 'FCO 17||Corrente': 0.5,
+      'SI - Daniel||Pingente': 0.35, 'SI - Daniel||Choker': 0.45, 'SI - Daniel||Corrente': 0.65,
+      '1055 s/v||Pingente': 1
+    },
+    prata: 5
+  }
 };
 
 let LAN=[], COMP=[], AJ=[], MESES=[], FOL=[];
@@ -882,6 +916,7 @@ async function init() {
     populateSels();
     setDatas();
     ['fl-un','po-un','pr-un','foc-un'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value='kg'; });
+    aplicarCamadaPadrao(); aplicarCamadaPrata();
     populateMesSel();
     renderLan();
     renderDashboard();
@@ -1172,6 +1207,7 @@ async function salvarLan() {
       LAN.unshift(r[0]);
       limparForm(t);
     }
+    setResumoDia((payload.datetime_lancamento||'').substring(0,10));
     setSt('ok','✓ Online');
     renderLan(); renderDashboard(); checkAlerts();
     toast('Lançamento salvo!');
@@ -1183,6 +1219,26 @@ function limparForm(t) {
   (m[t]||[]).forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   const pvs={'flash':'prev-flash','pre_ouro':'prev-pre_ouro','pre_ouro_flash':'prev-pof','prata':'prev-prata','diamante':'prev-diamante'};
   if(pvs[t]) { const el=document.getElementById(pvs[t]); if(el) el.innerHTML='<span>Preencha peso e camada ▶</span>'; }
+  if(t==='flash') aplicarCamadaPadrao();
+  if(t==='prata') aplicarCamadaPrata();
+}
+
+/* ============================================================
+   CAMADA PADRÃO (preenche sozinho; o campo continua editável)
+============================================================ */
+function getCamPadrao() { return CFG.camadas_padrao || {flash:{}, prata:null}; }
+function aplicarCamadaPadrao() {
+  const cor=document.getElementById('fl-cor')?.value||'', tipo=document.getElementById('fl-tipo')?.value||'';
+  const v=(getCamPadrao().flash||{})[cor+'||'+tipo];
+  const el=document.getElementById('fl-cam');
+  if(el) el.value = (v!==undefined && v!==null && v!=='') ? v : '';
+  calcFlash();
+}
+function aplicarCamadaPrata() {
+  const v=getCamPadrao().prata;
+  const el=document.getElementById('pr-cam');
+  if(el && !el.value && v) el.value=v;
+  calcPrata();
 }
 
 function editarLan(id) {
@@ -1313,6 +1369,7 @@ async function salvarFolReforco() {
     FOL.unshift(r[0]);
     setSt('ok','✓ Online');
     document.getElementById('for-qtd').value=''; document.getElementById('for-obs').value='';
+    setResumoDia(data);
     renderFolheacaoBox(); renderLan(); renderDashboard(); checkAlerts();
     toast('Reforço registrado! (-'+qtd.toFixed(3)+' g do estoque geral)');
   } catch(e) { setSt('err','✗ Erro'); toast('Erro: '+e.message+' — você rodou o SQL?','error'); }
@@ -1336,6 +1393,7 @@ async function salvarFolConsumo() {
     setSt('ok','✓ Online');
     ['foc-peso','foc-cam','foc-obs'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
     const pv=document.getElementById('prev-folheacao-cons'); if(pv) pv.innerHTML='<span>Preencha peso e camada ▶</span>';
+    setResumoDia(data);
     renderFolheacaoBox(); renderLan(); renderDashboard(); checkAlerts();
     toast('Consumo da folheação registrado ('+cons.toFixed(4)+' g do saldo interno).');
   } catch(e) { setSt('err','✗ Erro'); toast('Erro: '+e.message+' — você rodou o SQL?','error'); }
@@ -1406,7 +1464,7 @@ function renderLan() {
   document.getElementById('f-mes-sel')?.classList.toggle('hidden',per!=='mes-sel');
 
   const data=getLanFiltrados();
-  if(!data.length) { tbody.innerHTML=''; document.getElementById('lan-nd').classList.remove('hidden'); document.getElementById('lan-tot').textContent=''; return; }
+  if(!data.length) { tbody.innerHTML=''; document.getElementById('lan-nd').classList.remove('hidden'); document.getElementById('lan-tot').textContent=''; renderResumoDia(); return; }
   document.getElementById('lan-nd').classList.add('hidden');
 
   let tO=0,tP=0, tFolRef=0, tFolCon=0;
@@ -1455,6 +1513,7 @@ function renderLan() {
 
   const extras = (tFolRef||tFolCon) ? ` | Fol. Reforço: <strong style="color:var(--green)">${tFolRef.toFixed(4)} g</strong> | Fol. Consumo: <strong style="color:var(--orange)">${tFolCon.toFixed(4)} g</strong>` : '';
   document.getElementById('lan-tot').innerHTML=`<strong>${data.length}</strong> registros | Ouro (operacional): <strong class="tg">${tO.toFixed(4)} g</strong> | Prata: <strong class="ts">${tP.toFixed(4)} g</strong>${extras}`;
+  renderResumoDia();
 }
 
 /* ============================================================
@@ -2252,6 +2311,153 @@ function renderCDHist(diaAtual) {
     </tbody></table></div>`;
 }
 
+/* ============================================================
+   RESUMO DO DIA (aba Lançamentos)
+   Tudo que foi gasto no dia, por banho / cor / peça / camada.
+   Ouro gasto = Flash + Pré-Ouro + Pré-Ouro Flash + Ouro Extra +
+   Montagem de Cor + Consumo da Folheação (mesma regra do Consumo Diário).
+   Reforço da folheação aparece à parte (é saída do estoque p/ a caixa,
+   não é gasto em peça).
+============================================================ */
+function calcResumoDia(dia) {
+  const ord={flash:1,folheacao:2,pre_ouro:3,pre_ouro_flash:4,ouro_extra:5,montagem_cor:6};
+  const grp={};
+  const add=(metal,tipo,cor,peca,camada,peso,g)=>{
+    const k=[metal,tipo,cor,peca,camada].join('||');
+    if(!grp[k]) grp[k]={metal,tipo,cor,peca,camada,peso_kg:0,g:0,lotes:0};
+    grp[k].peso_kg+=peso; grp[k].g+=g; grp[k].lotes+=1;
+  };
+  let reforco=0, n=0;
+  LAN.forEach(l=>{
+    if((l.datetime_lancamento||'').substring(0,10)!==dia) return;
+    n++;
+    const t=l.tipo_lancamento||'flash';
+    const peso=parseFloat(l.peso_g||0), g=parseFloat(l.consumo_calc||0);
+    const cam=(l.camada&&l.camada!=='—')?String(l.camada):'—';
+    if(l.metal==='Prata') add('Prata','prata','—','—',cam,peso,g);
+    else if(l.metal==='Diamante') add('Diamante','diamante','—',l.tipo_peca||'—','—',peso,g);
+    else if(t==='flash') add('Ouro','flash',l.cor||'—',l.tipo_peca||'—',cam,peso,g);
+    else if(t==='ouro_extra'||t==='montagem_cor') add('Ouro',t,l.cor||'—','—','—',0,g);
+    else add('Ouro',t,(t==='folheacao'?'Folheação':'—'),'—',cam,peso,g);
+  });
+  FOL.forEach(f=>{
+    if((f.data||'').substring(0,10)!==dia) return;
+    n++;
+    if(f.tipo==='reforco') { reforco+=parseFloat(f.quantidade_g||0); return; }
+    add('Ouro','folheacao','Folheação','—',f.camada?String(f.camada):'—',parseFloat(f.peso_kg||0),parseFloat(f.quantidade_g||0));
+  });
+  const rows=Object.values(grp);
+  const ouro=rows.filter(r=>r.metal==='Ouro');
+  const corTot={}; ouro.filter(r=>r.tipo==='flash').forEach(r=>{ corTot[r.cor]=(corTot[r.cor]||0)+r.g; });
+  ouro.sort((a,b)=>(ord[a.tipo]||9)-(ord[b.tipo]||9)
+    || (a.tipo==='flash' ? (corTot[b.cor]-corTot[a.cor]) || a.cor.localeCompare(b.cor) : 0)
+    || a.peca.localeCompare(b.peca) || (parseFloat(a.camada)||0)-(parseFloat(b.camada)||0));
+  const prata=rows.filter(r=>r.metal==='Prata').sort((a,b)=>b.g-a.g);
+  const diam=rows.filter(r=>r.metal==='Diamante').sort((a,b)=>b.g-a.g);
+  const soma=a=>a.reduce((s,r)=>s+r.g,0);
+  return {ouro,prata,diam,corTot,reforco,n,totO:soma(ouro),totP:soma(prata),totD:soma(diam)};
+}
+
+function setResumoDia(d) { const el=document.getElementById('rd-data'); if(el && d) el.value=d; }
+function mudaDiaRD(delta) {
+  const el=document.getElementById('rd-data');
+  const d=new Date((el.value||hoje())+'T12:00:00');
+  d.setDate(d.getDate()+delta);
+  el.value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  renderResumoDia();
+}
+function rdHoje() { document.getElementById('rd-data').value=hoje(); renderResumoDia(); }
+
+function renderResumoDia() {
+  const out=document.getElementById('rd-out'), dEl=document.getElementById('rd-data');
+  if(!out||!dEl) return;
+  if(!dEl.value) dEl.value=hoje();
+  const dia=dEl.value, R=calcResumoDia(dia);
+  if(!R.n) { out.innerHTML=`<div class="nd">Nenhum lançamento em ${fmtDate(dia)}.</div>`; return; }
+  const g4=v=>v.toFixed(4)+' g';
+  const lbl={flash:'Flash',folheacao:'Folheação',pre_ouro:'Pré-Ouro',pre_ouro_flash:'Pré-Ouro Flash',ouro_extra:'Ouro Extra',montagem_cor:'Montagem Cor',prata:'Prata',diamante:'Diamante'};
+  const bdg={flash:'bg-gold',folheacao:'bg-gold',pre_ouro:'bg-orange',pre_ouro_flash:'bg-orange',ouro_extra:'bg-red',montagem_cor:'bg-purple',prata:'bg-silver',diamante:'bg-blue'};
+  const linha=(r,un,cls)=>`<tr>
+    <td><span class="badge ${bdg[r.tipo]||'bg-gold'}">${lbl[r.tipo]||r.tipo}</span></td>
+    <td>${r.cor!=='—'?`<strong>${r.cor}</strong>`:'—'}</td>
+    <td>${r.peca}</td>
+    <td class="tr" style="font-family:monospace">${r.camada}</td>
+    <td class="tr">${fmtPeso(r.peso_kg)}</td>
+    <td class="tr">${r.lotes}</td>
+    <td class="tr"><strong class="${cls}">${r.g.toFixed(4)} ${un}</strong></td>
+  </tr>`;
+  const sub=(txt,val,cls)=>`<tr style="background:var(--surface2);font-weight:700"><td colspan="6">${txt}</td><td class="tr"><strong class="${cls}">${val}</strong></td></tr>`;
+
+  let body='';
+  R.ouro.forEach((r,i)=>{
+    body+=linha(r,'g','tg');
+    const prox=R.ouro[i+1];
+    if(r.tipo==='flash' && (!prox || prox.tipo!=='flash' || prox.cor!==r.cor)) {
+      const qtd=R.ouro.filter(x=>x.tipo==='flash'&&x.cor===r.cor).length;
+      if(qtd>1) body+=sub(`Subtotal ${r.cor}`, g4(R.corTot[r.cor]), 'tg');
+    }
+  });
+  if(R.ouro.length) body+=`<tr style="border-top:2px solid var(--border2);font-weight:700;background:var(--gold-light)"><td colspan="6">TOTAL OURO GASTO</td><td class="tr"><strong class="tg">${g4(R.totO)}</strong></td></tr>`;
+  R.prata.forEach(r=>{ body+=linha(r,'g','ts'); });
+  if(R.prata.length>1) body+=sub('TOTAL PRATA', g4(R.totP), 'ts');
+  R.diam.forEach(r=>{ body+=linha(r,'L',''); });
+
+  const cores=Object.entries(R.corTot).sort((a,b)=>b[1]-a[1]);
+  out.innerHTML=`
+    <div class="grid" style="margin-bottom:12px">
+      <div class="stat s-g"><div class="slbl">Ouro gasto</div><div class="sval vg">${g4(R.totO)}</div><div class="ssub">${fmtDate(dia)} · ${R.n} lançamento(s)</div></div>
+      ${R.totP>0?`<div class="stat s-s"><div class="slbl">Prata gasta</div><div class="sval vs">${g4(R.totP)}</div><div class="ssub">${fmtDate(dia)}</div></div>`:''}
+      ${R.totD>0?`<div class="stat s-b"><div class="slbl">Diamante (reforço)</div><div class="sval" style="color:var(--blue)">${R.totD.toFixed(4)} L</div><div class="ssub">${fmtDate(dia)}</div></div>`:''}
+      ${R.reforco>0?`<div class="stat s-gr"><div class="slbl">Reforço Folheação</div><div class="sval vgr">${g4(R.reforco)}</div><div class="ssub">saiu do estoque p/ a caixa</div></div>`:''}
+    </div>
+    ${cores.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${cores.map(([c,v])=>`<span class="badge bg-gold" style="font-size:11px;padding:4px 10px;text-transform:none">${c}: ${v.toFixed(4)} g</span>`).join('')}</div>`:''}
+    <div class="tw"><table><thead><tr><th>Banho</th><th>Cor / Destino</th><th>Peça</th><th class="tr">Camada</th><th class="tr">Peso</th><th class="tr">Lotes</th><th class="tr">Gasto</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function copiarResumoDia() {
+  const dia=document.getElementById('rd-data')?.value||hoje(), R=calcResumoDia(dia);
+  if(!R.n) { toast('Nada lançado nesse dia.','error'); return; }
+  const n4=v=>v.toFixed(4).replace('.',',');
+  const kg=v=>v>0?v.toLocaleString('pt-BR',{maximumFractionDigits:3})+' kg':'';
+  const lbl={flash:'Flash',folheacao:'Folheação',pre_ouro:'Pré-Ouro',pre_ouro_flash:'Pré-Ouro Flash',ouro_extra:'Ouro Extra',montagem_cor:'Montagem Cor'};
+  const L=[`RESUMO DO DIA ${fmtDate(dia)}`,''];
+  if(R.ouro.length) {
+    L.push(`OURO GASTO: ${n4(R.totO)} g`);
+    R.ouro.forEach(r=>{
+      const partes=[lbl[r.tipo]||r.tipo];
+      if(r.cor!=='—') partes.push(r.cor);
+      if(r.peca!=='—') partes.push(r.peca);
+      if(r.camada!=='—') partes.push('cam '+r.camada.replace('.',','));
+      if(r.peso_kg>0) partes.push(kg(r.peso_kg));
+      L.push(`• ${partes.join(' · ')} = ${n4(r.g)} g${r.lotes>1?` (${r.lotes} lotes)`:''}`);
+    });
+    const cores=Object.entries(R.corTot).sort((a,b)=>b[1]-a[1]);
+    if(cores.length) { L.push('','Flash por cor:'); cores.forEach(([c,v])=>L.push(`• ${c}: ${n4(v)} g`)); }
+    L.push('');
+  }
+  if(R.prata.length) {
+    L.push(`PRATA GASTA: ${n4(R.totP)} g`);
+    R.prata.forEach(r=>L.push(`• cam ${r.camada.replace('.',',')} · ${kg(r.peso_kg)} = ${n4(r.g)} g${r.lotes>1?` (${r.lotes} lotes)`:''}`));
+    L.push('');
+  }
+  if(R.diam.length) {
+    L.push(`DIAMANTE: ${n4(R.totD)} L de reforço`);
+    R.diam.forEach(r=>L.push(`• ${r.peca} · ${kg(r.peso_kg)} = ${n4(r.g)} L`));
+    L.push('');
+  }
+  if(R.reforco>0) L.push(`Reforço folheação (saiu do estoque): ${n4(R.reforco)} g`);
+  const txt=L.join('\n').trim();
+  const ok=()=>toast('Resumo copiado!');
+  if(navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(ok).catch(()=>fallbackCopy(txt,ok));
+  else fallbackCopy(txt,ok);
+}
+function fallbackCopy(txt,ok) {
+  const ta=document.createElement('textarea'); ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); ok(); } catch(e) { toast('Não consegui copiar.','error'); }
+  ta.remove();
+}
+
 function expCSVConsumo() {
   const dia=document.getElementById('cd-data').value||hoje();
   const porBanho = calcConsumoDia(dia);
@@ -2388,6 +2594,38 @@ function renderCfg() {
   const fl=document.getElementById('cfg-fol-lastro'); if(fl) fl.value=(CFG.folheacao_lastro??'');
   const fmn=document.getElementById('cfg-fol-min'); if(fmn) fmn.value=(CFG.folheacao_min??'');
   populateSels();
+  renderCamPadraoCfg();
+}
+
+function renderCamPadraoCfg() {
+  const el=document.getElementById('cfg-cam-padrao'); if(!el) return;
+  const cp=getCamPadrao(), fl=cp.flash||{};
+  const cores=CFG.cores||[], tipos=CFG.tipos||[];
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  el.innerHTML=`<table><thead><tr><th>Cor \\ Peça</th>${tipos.map(t=>`<th class="tr">${esc(t)}</th>`).join('')}</tr></thead><tbody>
+    ${cores.map(c=>`<tr><td><strong>${esc(c)}</strong></td>${tipos.map(t=>{
+      const v=fl[c+'||'+t];
+      return `<td class="tr"><input type="number" step="0.00001" class="cam-pad-in" data-key="${esc(c+'||'+t)}" value="${(v!==undefined&&v!==null)?v:''}" placeholder="—" style="width:80px;border:1.5px solid var(--border2);border-radius:var(--rs);padding:5px 7px;font-size:13px;text-align:right;outline:none"></td>`;
+    }).join('')}</tr>`).join('')}
+  </tbody></table>`;
+  const pr=document.getElementById('cfg-cam-prata'); if(pr) pr.value=(cp.prata??'');
+}
+
+async function salvarCamadasPadrao() {
+  const flash={};
+  document.querySelectorAll('.cam-pad-in').forEach(inp=>{
+    const v=parseFloat(inp.value);
+    if(inp.value!=='' && v>0) flash[inp.dataset.key]=v;
+  });
+  const pv=parseFloat(document.getElementById('cfg-cam-prata')?.value);
+  const novo={flash, prata:(pv>0?pv:null)};
+  try {
+    await db.cfg('camadas_padrao', novo);
+    CFG.camadas_padrao=novo;
+    aplicarCamadaPadrao();
+    const pr=document.getElementById('pr-cam'); if(pr) pr.value=''; aplicarCamadaPrata();
+    toast('Camadas padrão salvas!');
+  } catch(e) { toast('Erro: '+e.message,'error'); }
 }
 
 function renderCfgList(key, cid) {
