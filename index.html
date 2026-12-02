@@ -2355,7 +2355,17 @@ function calcResumoDia(dia) {
   const prata=rows.filter(r=>r.metal==='Prata').sort((a,b)=>b.g-a.g);
   const diam=rows.filter(r=>r.metal==='Diamante').sort((a,b)=>b.g-a.g);
   const soma=a=>a.reduce((s,r)=>s+r.g,0);
-  return {ouro,prata,diam,corTot,reforco,n,totO:soma(ouro),totP:soma(prata),totD:soma(diam)};
+  // Kg banhados no dia, por banho (peso já está em kg em todos os lançamentos)
+  const somaKg=a=>a.reduce((s,r)=>s+(parseFloat(r.peso_kg)||0),0);
+  const kg={
+    ouro: somaKg(ouro.filter(r=>r.tipo==='flash')),
+    prata: somaKg(prata),
+    diamante: somaKg(diam),
+    folheacao: somaKg(ouro.filter(r=>r.tipo==='folheacao')),
+    pre_ouro: somaKg(ouro.filter(r=>r.tipo==='pre_ouro'))
+  };
+  kg.total = kg.ouro + kg.prata + kg.diamante + kg.folheacao;
+  return {ouro,prata,diam,corTot,reforco,n,kg,totO:soma(ouro),totP:soma(prata),totD:soma(diam)};
 }
 
 function setResumoDia(d) { const el=document.getElementById('rd-data'); if(el && d) el.value=d; }
@@ -2403,7 +2413,19 @@ function renderResumoDia() {
   R.diam.forEach(r=>{ body+=linha(r,'L',''); });
 
   const cores=Object.entries(R.corTot).sort((a,b)=>b[1]-a[1]);
+  const fk=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})+' kg';
+  const K=R.kg;
   out.innerHTML=`
+    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);margin-bottom:6px">⚖️ Kg banhados no dia</div>
+    <div class="grid" style="margin-bottom:14px">
+      <div class="stat s-g"><div class="slbl">Ouro (Flash)</div><div class="sval vg">${fk(K.ouro)}</div></div>
+      <div class="stat s-s"><div class="slbl">Prata</div><div class="sval vs">${fk(K.prata)}</div></div>
+      <div class="stat s-b"><div class="slbl">Diamante</div><div class="sval" style="color:var(--blue)">${fk(K.diamante)}</div></div>
+      <div class="stat s-o"><div class="slbl">Folheação</div><div class="sval" style="color:var(--orange)">${fk(K.folheacao)}</div></div>
+      <div class="stat s-gr" style="background:var(--green-light)"><div class="slbl">TOTAL BANHADO</div><div class="sval vgr">${fk(K.total)}</div><div class="ssub">ouro + prata + diamante + folheação</div></div>
+      ${K.pre_ouro>0?`<div class="stat s-o"><div class="slbl">Pré-Ouro</div><div class="sval" style="color:var(--orange)">${fk(K.pre_ouro)}</div><div class="ssub">fora do total (camada prévia)</div></div>`:''}
+    </div>
+    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);margin-bottom:6px">🪙 Metal gasto no dia</div>
     <div class="grid" style="margin-bottom:12px">
       <div class="stat s-g"><div class="slbl">Ouro gasto</div><div class="sval vg">${g4(R.totO)}</div><div class="ssub">${fmtDate(dia)} · ${R.n} lançamento(s)</div></div>
       ${R.totP>0?`<div class="stat s-s"><div class="slbl">Prata gasta</div><div class="sval vs">${g4(R.totP)}</div><div class="ssub">${fmtDate(dia)}</div></div>`:''}
@@ -2421,6 +2443,10 @@ function copiarResumoDia() {
   const kg=v=>v>0?v.toLocaleString('pt-BR',{maximumFractionDigits:3})+' kg':'';
   const lbl={flash:'Flash',folheacao:'Folheação',pre_ouro:'Pré-Ouro',pre_ouro_flash:'Pré-Ouro Flash',ouro_extra:'Ouro Extra',montagem_cor:'Montagem Cor'};
   const L=[`RESUMO DO DIA ${fmtDate(dia)}`,''];
+  const K=R.kg, k3=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})+' kg';
+  L.push('KG BANHADOS:',`• Ouro (Flash): ${k3(K.ouro)}`,`• Prata: ${k3(K.prata)}`,`• Diamante: ${k3(K.diamante)}`,`• Folheação: ${k3(K.folheacao)}`);
+  if(K.pre_ouro>0) L.push(`• Pré-Ouro: ${k3(K.pre_ouro)} (fora do total)`);
+  L.push(`TOTAL BANHADO: ${k3(K.total)}`,'');
   if(R.ouro.length) {
     L.push(`OURO GASTO: ${n4(R.totO)} g`);
     R.ouro.forEach(r=>{
